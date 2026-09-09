@@ -4,6 +4,7 @@
  */
 
 import { TimePeriod, Coordinates } from '../types/pricing.types';
+import { detectAirportByAddress } from '../services/AirportDetectionService';
 
 /** UK bookings use London wall-clock for peak/weekend/night rules (not UTC / browser TZ). */
 export const PRICING_TIMEZONE = 'Europe/London';
@@ -170,26 +171,11 @@ export class PricingHelpers {
   }
 
   /**
-   * Detect airport from address
+   * Detect airport from address text (keyword fallback).
+   * Prefer AirportDetectionService.detectAirportFromPoint when coordinates are available.
    */
   public static detectAirport(address: string): string | null {
-    const airportPatterns: Record<string, string[]> = {
-      LHR: ['heathrow', 'lhr', 'tw6'],
-      LGW: ['gatwick', 'lgw', 'rh6'], 
-      STN: ['stansted', 'stn', 'cm24'],
-      LTN: ['luton', 'ltn', 'lu2'],
-      LCY: ['london city', 'lcy', 'e16']
-    };
-
-    const addressLower = address.toLowerCase();
-    
-    for (const [code, patterns] of Object.entries(airportPatterns)) {
-      if (patterns.some(pattern => addressLower.includes(pattern))) {
-        return code;
-      }
-    }
-
-    return null;
+    return detectAirportByAddress(address);
   }
 
   /**
