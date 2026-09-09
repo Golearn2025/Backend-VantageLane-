@@ -198,13 +198,14 @@ export class FeeCalculators {
   static async calculateZoneFees(breakdown: PricingBreakdownData, request: PricingRequestData): Promise<void> {
     const pickupAddress = typeof request.pickup === 'string' ? request.pickup : request.pickup?.address || '';
     const dropoffAddress = typeof request.dropoff === 'string' ? request.dropoff : request.dropoff?.address || '';
+    const orgId = request.organizationId;
 
-    // Airport fees — pickup_fee / dropoff_fee from v_pricing_airport_fees (Admin)
+    // Airport fees — pickup_fee / dropoff_fee / parking from v_pricing_airport_fees (Admin)
     const pickupAirport = PricingHelpers.detectAirport(pickupAddress);
     const dropoffAirport = PricingHelpers.detectAirport(dropoffAddress);
 
     if (pickupAirport) {
-      const airportFee = await PricingDataService.getAirportFee(pickupAirport);
+      const airportFee = await PricingDataService.getAirportFee(pickupAirport, orgId);
       if (airportFee?.pickup_fee_pence) {
         const fee = PricingDataService.penceToPounds(airportFee.pickup_fee_pence);
         breakdown.airportFees += fee;
@@ -214,10 +215,20 @@ export class FeeCalculators {
           description: `${pickupAirport} airport pickup fee`,
         });
       }
+      // Airport pickup parking (meet & wait / terminal parking) when configured
+      if (airportFee?.parking_fee_pence && airportFee.parking_fee_pence > 0) {
+        const parkingFee = PricingDataService.penceToPounds(airportFee.parking_fee_pence);
+        breakdown.airportFees += parkingFee;
+        breakdown.details.push({
+          component: 'airport_parking',
+          amount: parkingFee,
+          description: `${pickupAirport} airport parking fee`,
+        });
+      }
     }
 
     if (dropoffAirport) {
-      const airportFee = await PricingDataService.getAirportFee(dropoffAirport);
+      const airportFee = await PricingDataService.getAirportFee(dropoffAirport, orgId);
       const dropoffPence =
         airportFee?.dropoff_fee_pence ?? airportFee?.pickup_fee_pence ?? 0;
       if (dropoffPence > 0) {
@@ -234,7 +245,7 @@ export class FeeCalculators {
     // Congestion Charge only — point-in-polygon on lat/lng (no ULEZ/LEZ)
     const ccTouch = detectCongestionChargeTouch(request.pickup, request.dropoff);
     if (ccTouch) {
-      const zoneFee = await PricingDataService.getZoneFee('CONGESTION');
+      const zoneFee = await PricingDataService.getZoneFee('CONGESTION', orgId);
       const feePence = zoneFee?.fee_pence ?? 0;
       if (feePence > 0) {
         const fee = PricingDataService.penceToPounds(feePence);
@@ -273,7 +284,7 @@ export class FeeCalculators {
     for (const address of addresses) {
       for (const [keyword, tollCode] of Object.entries(tollKeywords)) {
         if (address.includes(keyword)) {
-          const tollFee = await PricingDataService.getZoneFee(tollCode);
+          const tollFee = await PricingDataService.getZoneFee(tollCode, request.organizationId);
           if (tollFee) {
             const fee = PricingDataService.penceToPounds(tollFee.fee_pence);
             breakdown.tollFees += fee;
