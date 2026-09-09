@@ -16,6 +16,7 @@ import {
 } from '../types/pricing.types';
 import { PricingHelpers, type TimePeriodConfig } from '../utils/PricingHelpers';
 import { PricingDataService } from './PricingDataService';
+import { detectAirportFromPoint } from './AirportDetectionService';
 import { detectCongestionChargeTouch } from './CongestionZoneService';
 
 export class FeeCalculators {
@@ -196,13 +197,11 @@ export class FeeCalculators {
    * Reads from: v_pricing_airport_fees, v_pricing_zone_fees
    */
   static async calculateZoneFees(breakdown: PricingBreakdownData, request: PricingRequestData): Promise<void> {
-    const pickupAddress = typeof request.pickup === 'string' ? request.pickup : request.pickup?.address || '';
-    const dropoffAddress = typeof request.dropoff === 'string' ? request.dropoff : request.dropoff?.address || '';
     const orgId = request.organizationId;
 
-    // Airport fees — pickup_fee / dropoff_fee / parking from v_pricing_airport_fees (Admin)
-    const pickupAirport = PricingHelpers.detectAirport(pickupAddress);
-    const dropoffAirport = PricingHelpers.detectAirport(dropoffAddress);
+    // Airport fees — address keywords + lat/lng geofence (website labels often omit TW6/Heathrow)
+    const pickupAirport = detectAirportFromPoint(request.pickup);
+    const dropoffAirport = detectAirportFromPoint(request.dropoff);
 
     if (pickupAirport) {
       const airportFee = await PricingDataService.getAirportFee(pickupAirport, orgId);
