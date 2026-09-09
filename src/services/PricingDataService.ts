@@ -286,51 +286,69 @@ export class PricingDataService {
   }
 
   /**
-   * Get airport fee for specific airport code
+   * Get airport fee for specific airport code, scoped to one organization.
+   * The view may contain rows for multiple active partner orgs — never use
+   * unscoped .single() or PostgREST returns an error and fees become £0.
    */
-  static async getAirportFee(airportCode: string): Promise<any | null> {
-    const cacheKey = `airport_fee:${airportCode}`;
+  static async getAirportFee(airportCode: string, organizationId?: string): Promise<any | null> {
+    const orgId =
+      organizationId ||
+      process.env.DEFAULT_ORGANIZATION_ID ||
+      '9a5caade-4791-4860-93b5-12b1c4fa9830';
+    const code = airportCode.toUpperCase();
+    const cacheKey = `airport_fee:${orgId}:${code}`;
     const cached = cache.get(cacheKey);
     if (cached) return cached;
 
     const { data, error } = await supabase
       .from('v_pricing_airport_fees')
       .select('*')
-      .eq('airport_code', airportCode.toUpperCase())
-      .single();
+      .eq('airport_code', code)
+      .eq('organization_id', orgId)
+      .maybeSingle();
 
     if (error) {
-      console.error(`Error fetching airport fee for ${airportCode}:`, error);
-      return null; // Airport not found is not a critical error
+      console.error(`Error fetching airport fee for ${code} (org ${orgId}):`, error);
+      return null;
     }
 
-    cache.set(cacheKey, data);
+    if (data) {
+      cache.set(cacheKey, data);
+    }
     return data;
   }
 
   /**
-   * Get zone fee for specific zone code
+   * Get zone fee for specific zone code (e.g. CONGESTION), scoped to one organization.
    */
-  static async getZoneFee(zoneCode: string): Promise<any | null> {
-    const cacheKey = `zone_fee:${zoneCode}`;
+  static async getZoneFee(zoneCode: string, organizationId?: string): Promise<any | null> {
+    const orgId =
+      organizationId ||
+      process.env.DEFAULT_ORGANIZATION_ID ||
+      '9a5caade-4791-4860-93b5-12b1c4fa9830';
+    const code = zoneCode.toUpperCase();
+    const cacheKey = `zone_fee:${orgId}:${code}`;
     const cached = cache.get(cacheKey);
     if (cached) return cached;
 
     const { data, error } = await supabase
       .from('v_pricing_zone_fees')
       .select('*')
-      .eq('zone_code', zoneCode)
-      .single();
+      .eq('zone_code', code)
+      .eq('organization_id', orgId)
+      .maybeSingle();
 
     if (error) {
       if (error.code === 'PGRST116') {
         return null;
       }
-      console.error(`Error fetching zone fee for ${zoneCode}:`, error);
+      console.error(`Error fetching zone fee for ${code} (org ${orgId}):`, error);
       throw new Error(`Failed to fetch zone fee: ${error.message}`);
     }
 
-    cache.set(cacheKey, data);
+    if (data) {
+      cache.set(cacheKey, data);
+    }
     return data;
   }
 
