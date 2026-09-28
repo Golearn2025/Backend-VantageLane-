@@ -22,6 +22,8 @@ import bookingRoutes from './routes/booking';
 import cacheRoutes from './routes/cache.routes';
 import stripeRoutes from './routes/stripe';
 import catalogRoutes from './routes/catalog';
+import integrationsV1Routes from './routes/integrations/v1';
+import { integrationsBearerAuth } from './middleware/integrationsBearerAuth';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -53,6 +55,7 @@ const limiter = rateLimit({
 });
 
 app.use('/api/', limiter);
+app.use('/integrations/', limiter);
 
 // Stripe webhook needs raw body for signature verification (MUST be before JSON parsing)
 app.use('/api/stripe/webhook', express.raw({ type: 'application/json' }));
@@ -74,6 +77,9 @@ app.use('/api/cache', cacheRoutes);
 app.use('/api/stripe', stripeRoutes);
 app.use('/catalog', catalogRoutes);
 
+// Vantage OS integrations (Bearer auth; isolated from /api/pricing/*)
+app.use('/integrations/v1', integrationsBearerAuth, integrationsV1Routes);
+
 // Root endpoint
 app.get('/', (req: express.Request, res: express.Response) => {
   res.json({
@@ -86,7 +92,8 @@ app.get('/', (req: express.Request, res: express.Response) => {
       booking: '/api/booking',
       cache: '/api/cache',
       stripe: '/api/stripe',
-      catalog: '/catalog'
+      catalog: '/catalog',
+      integrations_v1: '/integrations/v1'
     },
     timestamp: new Date().toISOString()
   });
