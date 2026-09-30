@@ -2,6 +2,9 @@
 
 Server-to-server pricing for Vantage OS. Does **not** replace `/api/pricing/*` used by the Vantage Lane website.
 
+**Full chauffeur architecture (OS mirror, billing, phases):** [`INTEGRATIONS_V1_OS_CHAUFFEUR_SPEC.md`](./INTEGRATIONS_V1_OS_CHAUFFEUR_SPEC.md)  
+**Safe implementation steps (do this before coding):** [`INTEGRATIONS_V1_IMPLEMENTATION_PLAN.md`](./INTEGRATIONS_V1_IMPLEMENTATION_PLAN.md)
+
 ## Auth
 
 ```http
@@ -12,6 +15,21 @@ Authorization: Bearer <VANTAGE_OS_API_SECRET>
 - If unset → **503** on integrations routes only; `/api/pricing/*` unchanged
 - Owner org: `DEFAULT_ORGANIZATION_ID` (quote/booking tenant)
 - `pricingOrgId` in body optional → defaults to owner (retail VL)
+
+## GET `/integrations/v1/booking-config`
+
+Read-only chauffeur capabilities for Vantage OS (booking types, vehicles, extras, policies). Does **not** price or create bookings.
+
+Optional query: `?pricingOrgId=<uuid>` (defaults to platform owner org).
+
+Disable without affecting quotes: `INTEGRATIONS_V1_BOOKING_CONFIG_ENABLED=false`.
+
+```bash
+curl -sS "$BASE/integrations/v1/booking-config" \
+  -H "Authorization: Bearer $SECRET" | jq .
+```
+
+Response `data` includes: `bookingTypes`, `vehicleCategories`, `availabilityByBookingType`, `extras`, `policies`, `maps`, `quoteApi`, `currency`, `pricingOrgId`.
 
 ## POST `/integrations/v1/quotes`
 
@@ -92,8 +110,30 @@ VANTAGE_OS_API_SECRET=<random 64 hex>
 
 Generate: `openssl rand -hex 32`
 
-## Next (not in v1)
+## POST `/integrations/v1/bookings`
 
-- `POST /integrations/v1/bookings` (convert quote)
+Convert a quoted `quoteId` to a VL booking (idempotent on `externalReference`).
+
+Requires migration `migrations/20260929_integration_booking_details.sql` on VL Supabase.
+
+```json
+{
+  "quoteId": "uuid",
+  "externalReference": "VL-10482-01",
+  "billingMode": "PAY_NOW | INVOICE_TERMS",
+  "passenger": { "firstName": "Jane", "lastName": "Guest" },
+  "osOrganisationId": "optional",
+  "procurement": { "poNumber": "PO-123" }
+}
+```
+
+`INVOICE_TERMS` → operational `CONFIRMED` without payment. `PAY_NOW` → `PENDING_PAYMENT` until Stripe (Step 5).
+
+## GET `/integrations/v1/bookings/:id`
+
+Operational status + reference for OS mirror sync.
+
+## Next
+
+- Payment session for integrations PAY_NOW
 - Corporate `pricingOrgId` mapping from OS org
-- Idempotency + `external_reference`
