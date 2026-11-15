@@ -152,7 +152,16 @@ export async function calculateAndQuote(req: Request, res: Response) {
           currency: pricingResult.currency || 'GBP',
           breakdown: pricingResult.bookingBreakdown,
           legs: pricingResult.legs,
-          details: pricingResult.bookingBreakdown?.details
+          details: pricingResult.bookingBreakdown?.details,
+          // Miles / minutes for admin New Job preview (also on each leg when set)
+          routeMetrics: pricingResult.routeMetrics
+            ? {
+                fullDistance: pricingResult.routeMetrics.fullDistance ?? null,
+                fullDuration: pricingResult.routeMetrics.fullDuration ?? null,
+                directDistance: pricingResult.routeMetrics.directDistance ?? null,
+                directDuration: pricingResult.routeMetrics.directDuration ?? null,
+              }
+            : null,
         },
         quote: {
           id: quoteResult.booking_quote_id,

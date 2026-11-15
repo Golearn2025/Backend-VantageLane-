@@ -276,6 +276,10 @@ async function calculateLegPricing(
     pickup: leg.pickup,
     dropoff: leg.dropoff,
     stops: leg.stops,
+    scheduled_at: leg.scheduledAt ?? request.dateTime,
+    distance_miles: metrics.totalDistance,
+    duration_min:
+      metrics.totalDuration != null ? Math.round(metrics.totalDuration) : undefined,
     pricing: {
       baseFare: breakdown.baseFare,
       distanceFee: breakdown.distanceFee,
