@@ -26,6 +26,16 @@ export interface SegmentMetrics {
   to: string; // address
 }
 
+interface SegmentLookup {
+  distanceMiles: number;
+  durationMinutes: number;
+}
+
+const SEGMENT_CACHE_TTL_MS = 10 * 60 * 1000;
+const SEGMENT_CACHE_MAX = 500;
+const DEPARTURE_BUCKET_SECONDS = 15 * 60;
+const segmentCache = new Map<string, { storedAt: number; lookup: Promise<SegmentLookup> }>();
+
 /**
  * Calculate route metrics from segments using external routing service
  */
@@ -85,39 +95,19 @@ export class RouteCalculationService {
         throw new Error(`Missing coordinates for segment ${segment.segmentIndex}`);
       }
 
-      const url = new URL('https://maps.googleapis.com/maps/api/distancematrix/json');
-      url.searchParams.append('origins', origin);
-      url.searchParams.append('destinations', destination);
-      url.searchParams.append('mode', 'driving');
-      url.searchParams.append('units', 'imperial'); // miles
-      // Pass departure_time for traffic-aware duration prediction.
-      // Google requires a future or 'now' timestamp; if the departure is in
-      // the past (e.g. testing with old dates) use 'now' as a safe fallback.
+      // Departure time: Google needs a future or 'now' timestamp; a past departure (e.g. testing
+      // with old dates) falls back to 'now'.
       const depTimestamp = departureTime ? Math.floor(departureTime.getTime() / 1000) : null;
       const nowTimestamp = Math.floor(Date.now() / 1000);
       const useTimestamp = depTimestamp && depTimestamp > nowTimestamp ? depTimestamp : nowTimestamp;
-      url.searchParams.append('departure_time', String(useTimestamp));
-      url.searchParams.append('traffic_model', 'best_guess');
-      url.searchParams.append('key', apiKey);
 
-      const response = await fetch(url.toString());
-      const data = await response.json();
-
-      if (data.status !== 'OK') {
-        throw new Error(`Google Maps API error: ${data.status}`);
-      }
-
-      const element = data.rows[0]?.elements[0];
-      if (!element || element.status !== 'OK') {
-        throw new Error(`No route found for segment ${segment.segmentIndex}`);
-      }
-
-      // Use duration_in_traffic when available (requires departure_time),
-      // otherwise fall back to standard duration
-      const durationSeconds =
-        element.duration_in_traffic?.value ?? element.duration.value;
-      const distanceMiles = element.distance.value / 1609.34; // meters to miles
-      const durationMinutes = durationSeconds / 60; // seconds to minutes
+      const { distanceMiles, durationMinutes } = await this.lookupSegment(
+        origin,
+        destination,
+        useTimestamp,
+        apiKey,
+        segment.segmentIndex
+      );
 
       segmentMetrics.push({
         segmentIndex: segment.segmentIndex,
@@ -136,6 +126,81 @@ export class RouteCalculationService {
       totalDuration: Math.round(totalDuration),
       segments: segmentMetrics,
       source: 'google_maps',
+    };
+  }
+
+  /**
+   * One Google Distance Matrix lookup for a segment, shared and remembered for a few minutes.
+   *
+   * A price preview prices every vehicle category in parallel and each one needs the same route,
+   * so without this every preview made one Google call per category. Callers that ask for the same
+   * origin, destination and 15-minute departure window at the same time share one in-flight call,
+   * and the answer is kept for SEGMENT_CACHE_TTL_MS. Failures are never kept.
+   */
+  private static lookupSegment(
+    origin: string,
+    destination: string,
+    departureTimestamp: number,
+    apiKey: string,
+    segmentIndex: number
+  ): Promise<SegmentLookup> {
+    const key = `${origin}|${destination}|${Math.floor(departureTimestamp / DEPARTURE_BUCKET_SECONDS)}`;
+    const now = Date.now();
+    const hit = segmentCache.get(key);
+    if (hit && now - hit.storedAt < SEGMENT_CACHE_TTL_MS) return hit.lookup;
+
+    if (segmentCache.size >= SEGMENT_CACHE_MAX) {
+      for (const [oldKey, entry] of segmentCache) {
+        if (now - entry.storedAt >= SEGMENT_CACHE_TTL_MS) segmentCache.delete(oldKey);
+      }
+      if (segmentCache.size >= SEGMENT_CACHE_MAX) {
+        const oldest = segmentCache.keys().next().value;
+        if (oldest !== undefined) segmentCache.delete(oldest);
+      }
+    }
+
+    const lookup = this.fetchSegment(origin, destination, departureTimestamp, apiKey, segmentIndex);
+    segmentCache.set(key, { storedAt: now, lookup });
+    lookup.catch(() => {
+      if (segmentCache.get(key)?.lookup === lookup) segmentCache.delete(key);
+    });
+    return lookup;
+  }
+
+  private static async fetchSegment(
+    origin: string,
+    destination: string,
+    departureTimestamp: number,
+    apiKey: string,
+    segmentIndex: number
+  ): Promise<SegmentLookup> {
+    const url = new URL('https://maps.googleapis.com/maps/api/distancematrix/json');
+    url.searchParams.append('origins', origin);
+    url.searchParams.append('destinations', destination);
+    url.searchParams.append('mode', 'driving');
+    url.searchParams.append('units', 'imperial'); // miles
+    // Traffic-aware duration prediction.
+    url.searchParams.append('departure_time', String(departureTimestamp));
+    url.searchParams.append('traffic_model', 'best_guess');
+    url.searchParams.append('key', apiKey);
+
+    const response = await fetch(url.toString());
+    const data = await response.json();
+
+    if (data.status !== 'OK') {
+      throw new Error(`Google Maps API error: ${data.status}`);
+    }
+
+    const element = data.rows[0]?.elements[0];
+    if (!element || element.status !== 'OK') {
+      throw new Error(`No route found for segment ${segmentIndex}`);
+    }
+
+    // Use duration_in_traffic when available (requires departure_time), otherwise standard duration
+    const durationSeconds = element.duration_in_traffic?.value ?? element.duration.value;
+    return {
+      distanceMiles: element.distance.value / 1609.34, // meters to miles
+      durationMinutes: durationSeconds / 60, // seconds to minutes
     };
   }
 
