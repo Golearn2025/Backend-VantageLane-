@@ -356,7 +356,7 @@ export class InvoiceWebhookHandler {
         updated_at: new Date().toISOString(),
       })
       .eq('id', payment.id)
-      .in('status', ['draft', 'pending', 'processing']);
+      .in('status', ['unpaid', 'pending']);
 
     if (payErr) {
       console.error('❌ [InvoiceWH] Failed to mark payment failed:', payErr.message);
@@ -406,7 +406,7 @@ export class InvoiceWebhookHandler {
         updated_at: new Date().toISOString(),
       })
       .eq('id', payment.id)
-      .in('status', ['draft', 'pending', 'processing']);
+      .in('status', ['unpaid', 'pending']);
 
     if (payErr) {
       console.error('❌ [InvoiceWH] Failed to cancel payment:', payErr.message);
