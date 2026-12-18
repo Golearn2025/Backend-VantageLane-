@@ -82,6 +82,11 @@ export class InvoiceWebhookHandler {
       case 'invoice.marked_uncollectible':
         return this.handleInvoiceUncollectible(invoice);
 
+      case 'invoice.payment_action_required':
+        // The card asks for extra authentication (3D Secure) on the hosted page. The booking
+        // stays awaiting payment; the event is kept in stripe_invoice_events for follow-up.
+        return { success: true, data: { noted: true, reason: 'payment action required' } };
+
       default:
         console.log(`ℹ️ [InvoiceWH] Ignoring event type ${event.type}`);
         return { success: true, data: { ignored: true, reason: `unsupported event ${event.type}` } };
