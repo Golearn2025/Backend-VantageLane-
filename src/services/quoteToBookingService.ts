@@ -400,13 +400,23 @@ export class QuoteToBookingService {
       // Try to find existing customer by auth_user_id
       const { data: existingCustomer, error: findError } = await supabase
         .from('customers')
-        .select('id')
+        .select('id, phone')
         .eq('auth_user_id', authUserId)
         .eq('organization_id', organizationId)
         .single();
 
       if (existingCustomer) {
         console.log('✅ Found existing customer:', existingCustomer.id);
+        const incomingPhone = customerData.phone?.trim();
+        if (incomingPhone && !existingCustomer.phone) {
+          const { error: phoneError } = await supabase
+            .from('customers')
+            .update({ phone: incomingPhone })
+            .eq('id', existingCustomer.id);
+          if (phoneError) {
+            console.error('⚠️ Could not save the customer phone (booking continues):', phoneError.message);
+          }
+        }
         return existingCustomer.id;
       }
 
