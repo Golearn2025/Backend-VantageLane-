@@ -23,6 +23,7 @@ import cacheRoutes from './routes/cache.routes';
 import stripeRoutes from './routes/stripe';
 import catalogRoutes from './routes/catalog';
 import integrationsV1Routes from './routes/integrations/v1';
+import { InvoiceExpiryService } from './services/InvoiceExpiryService';
 import { integrationsBearerAuth } from './middleware/integrationsBearerAuth';
 
 const app = express();
@@ -133,6 +134,7 @@ app.use('*', (req: express.Request, res: express.Response) => {
 
 // Start server
 app.listen(PORT, () => {
+  InvoiceExpiryService.start();
   console.log(`🚗 Vantage Lane Pricing Backend running on port ${PORT}`);
   console.log(`📊 Health check: http://localhost:${PORT}/health`);
   console.log(`💰 Pricing API: http://localhost:${PORT}/api/pricing`);

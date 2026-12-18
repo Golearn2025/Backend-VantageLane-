@@ -51,6 +51,7 @@
 
 import Stripe from 'stripe';
 import { supabase } from '../config/supabase';
+import { payByOf } from './InvoiceExpiryService';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: '2026-02-25.clover',
@@ -269,6 +270,13 @@ export class InvoiceFlowService {
       const booking = await this.resolveBookingForInvoice(bookingId);
       const customerId = await this.resolveStripeCustomer(booking, tag, attemptNo);
 
+      const { data: pickup } = await supabase
+        .from('bookings')
+        .select('start_at')
+        .eq('id', bookingId)
+        .maybeSingle();
+      const payBy = payByOf(new Date(), pickup?.start_at ? new Date(pickup.start_at) : null);
+
       // ---- 1) Create draft (idempotent) ------------------------------------
       const draft = await stripe.invoices.create({
         customer: customerId,
@@ -284,6 +292,7 @@ export class InvoiceFlowService {
           booking_reference: booking.reference,
           flow: 'invoice_first_charge',
           attempt_no: String(attemptNo),
+          pay_by: payBy.toISOString(),
         },
       }, {
         idempotencyKey: this.idempotencyKey(bookingId, attemptNo, 'invoice_create_charge'),
